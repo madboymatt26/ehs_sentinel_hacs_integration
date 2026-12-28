@@ -1,3 +1,7 @@
 # Historical HA 2026.6.1 harness, isolated from the live-version harness.
 # The plugin owns all pytest/HA pins; never overlay a different HA version.
 pytest-homeassistant-custom-component==0.13.337
+# Newer releases break the harness (habluetooth 10 dropped recover_adapter).
+habluetooth==7.1.2
+bleak==3.0.2
+bluetooth-auto-recovery==1.6.4
