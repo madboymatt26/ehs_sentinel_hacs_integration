@@ -55,6 +55,8 @@ class HomeAssistantSensorRestoreTests(unittest.IsolatedAsyncioTestCase):
         coordinator.device_info = lambda: {"identifiers": {("ehs_sentinel", "restore_test")}, "name": "Restore Test"}
         entity = EHSSentinelSensor(coordinator, key, nasa_name)
         entity._attr_entity_registry_enabled_default = True
+        from homeassistant.helpers import device_registry
+        await device_registry.async_load(hass)
         await entity_registry.async_load(hass)
         registry = entity_registry.async_get(hass)
         registry.async_get_or_create(
