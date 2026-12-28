@@ -30,4 +30,4 @@ jobs:
         env:
           EXPECTED_HA: ${{ matrix.ha }}
         run: python -c "import importlib.metadata as m,os; assert m.version('homeassistant') == os.environ['EXPECTED_HA']"
-      - run: python -m pytest tests/components/ehs_sentinel -q --timeout=30
+      - run: python -m pytest tests -q --timeout=30

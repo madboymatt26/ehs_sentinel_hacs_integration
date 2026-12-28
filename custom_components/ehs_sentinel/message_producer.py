@@ -60,12 +60,13 @@ class MessageProducer:
         epoch = self.coordinator.source_evidence.epoch
         for source in sources:
             group = [name for name in names if self.coordinator.expected_source(name) == source]
-            for start in range(0, len(group), self._CHUNKSIZE):
-                chunk = group[start:start + self._CHUNKSIZE]
+            for route, chunk in self._get_read_request_batches(group):
                 packet = self._build_default_read_packet()
                 packet.set_packet_messages([self._build_message(name) for name in chunk])
-                if source == (self.coordinator.outdoor_address['class'],
-                              self.coordinator.outdoor_address['channel'], self.coordinator.outdoor_address['address']):
+                if route is not None:
+                    self._apply_read_request_route(packet, route)
+                elif source == (self.coordinator.outdoor_address['class'],
+                                self.coordinator.outdoor_address['channel'], self.coordinator.outdoor_address['address']):
                     packet.set_packet_dest_address_class(AddressClassEnum(source[0]))
                     packet.set_packet_dest_channel(source[1])
                     packet.set_packet_dest_address(source[2])
@@ -88,6 +89,49 @@ class MessageProducer:
                     self._logger.error('No fresh read confirmation for %s', chunk)
                     return False
         return self._ready() and epoch == self.coordinator.source_evidence.epoch
+
+    def _get_read_request_route(self, message):
+        """Explicit repository read route, or None for the default addressing."""
+        options = self.coordinator.nasa_repo[message].get('read_request')
+        if not options:
+            return None
+        destination_name = options.get('dest_address_class')
+        if destination_name in ('Indoor', 'Outdoor'):
+            device = getattr(self.coordinator, f'{destination_name.lower()}_address')
+            destination = (AddressClassEnum(device['class']), device['channel'], device['address'])
+        else:
+            destination = (
+                AddressClassEnum[destination_name] if destination_name else AddressClassEnum.BroadcastSetLayer,
+                self.coordinator.indoor_address['channel'], 32,
+            )
+        return (
+            AddressClassEnum[options.get('source_address_class', 'JIGTester')],
+            options.get('source_channel', 255),
+            options.get('source_address', 0),
+            destination[0],
+            options.get('dest_channel', destination[1]),
+            options.get('dest_address', destination[2]),
+        )
+
+    def _get_read_request_batches(self, names):
+        routes = {}
+        for name in names:
+            routes.setdefault(self._get_read_request_route(name), []).append(name)
+        return [
+            (route, routed[start:start + self._CHUNKSIZE])
+            for route, routed in routes.items()
+            for start in range(0, len(routed), self._CHUNKSIZE)
+        ]
+
+    @staticmethod
+    def _apply_read_request_route(packet, route):
+        source_class, source_channel, source_address, dest_class, dest_channel, dest_address = route
+        packet.set_packet_source_address_class(source_class)
+        packet.set_packet_source_channel(source_channel)
+        packet.set_packet_source_address(source_address)
+        packet.set_packet_dest_address_class(dest_class)
+        packet.set_packet_dest_channel(dest_channel)
+        packet.set_packet_dest_address(dest_address)
 
     async def write_request(self, message, value, read_request_after=False,
                             source_address_class=None, source_channel=None, source_address=None,

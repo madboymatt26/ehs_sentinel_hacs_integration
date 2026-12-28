@@ -713,3 +713,32 @@ async def test_real_entity_platform_enables_first_receipt_and_preserves_id(hass,
     assert hass.states.get(record.entity_id).state == '45.0'
     assert hass.states.get(record.entity_id).attributes['source_fresh'] is True
     await component.async_reset()
+
+
+async def test_register_read_route_is_used_and_expects_that_device_to_answer(co, no_pacing):
+    name = 'ENUM_IN_CHILLLER_SETTING_SILENT_LEVEL'
+    outdoor = (co.outdoor_address['class'], co.outdoor_address['channel'], co.outdoor_address['address'])
+    assert co.expected_source(name) == outdoor
+    sent = []
+    co.producer._write_packet_to_serial = AsyncMock(side_effect=sent.append)
+    assert await co.producer.read_request([name])
+    assert [(p.packet_dest_address_class.value, p.packet_dest_channel, p.packet_dest_address)
+            for p in sent] == [outdoor]
+
+
+async def test_restored_total_survives_restart_without_becoming_evidence(hass, co):
+    name = 'NASA_EHSSENTINEL_TOTAL_CONSUMED_POWER_HEAT_MODE'
+    co.source_evidence.receipts.clear()
+    key = co.processor._normalize_name(name)
+    co.data.setdefault('sensor', {})[key] = {'value': None, 'seen_once': False}
+    entity = EHSSentinelSensor(co, key, nasa_name=name)
+    entity.hass = hass
+    stored = MagicMock(native_value=1234.5)
+    with patch.object(entity, 'async_get_last_sensor_data', AsyncMock(return_value=stored)), \
+         patch.object(entity, 'async_get_last_state',
+                      AsyncMock(return_value=State('sensor.test', 'unavailable'))), \
+         patch.object(entity, 'async_write_ha_state'):
+        await entity.async_added_to_hass()
+    assert entity.native_value == 1234.5
+    assert not entity.available
+    await entity.async_will_remove_from_hass()

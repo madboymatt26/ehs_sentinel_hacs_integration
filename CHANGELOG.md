@@ -1,3 +1,98 @@
+## 2.2.7 (fork release)
+
+* Merge upstream v2.2.6, keeping the fork's receipt freshness checks, confirmed writes,
+  legacy entity identities and recorder efficiency changes.
+
+## [2.2.6](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/compare/v2.2.5...v2.2.6) (2026-12-04)
+
+
+### Bug Fixes
+
+* handle invalid 'ffff' response in NASA_OUTDOOR_COMP1_ORDER_HZ processing ([#93](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/issues/93)) fixes [#91](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/issues/91) ([ed67bcc](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/commit/ed67bcc9be745641fee965f1dabd3056668bfa56))
+
+## [2.2.5](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/compare/v2.2.4...v2.2.5) (2026-12-01)
+
+
+### Bug Fixes
+
+* add ModbusInterfaceModuleHomely to AddressClassEnum fix  [#88](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/issues/88) ([0a8e45a](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/commit/0a8e45a3d6b43b85935640e3ac693032069d4414))
+
+## [2.2.4](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/compare/v2.2.3...v2.2.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* prevent uninitialized zero target flow temp on startup ([#89](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/issues/89)) ([296e9b1](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/commit/296e9b1302df6b352573dc3ec9cfd2cd6233103f))
+
+Use None instead of 0 as fallback when reading target flow temperature keys in
+_handle_sollvl. Missing values are no longer published as 0 on restart while
+valid 0 values (such as in cooling mode) remain allowed when not None.
+
+## [2.2.3](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/compare/v2.2.2...v2.2.3) (2026-11-28)
+
+
+### Bug Fixes
+
+*  Switch platform type for NASA_OUTDOOR_MAINEEV1-5 from number/slider to sensor ([dca92da](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/commit/dca92dabb678701803e0b91a0a6eecfd0d068205))
+
+fix:  Add state_class: measurement and unit_of_measurement: steps so Home Assistant records them as continuous numerical time series
+
+## [2.2.2](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/compare/v2.2.1...v2.2.2) (2026-11-15)
+
+
+### Bug Fixes
+
+* **sensor:** legecy value restore path added ([f3f2867](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/commit/f3f2867bed1aa20efeff1501bde64a2d9991a4a2))
+
+fix: add service to set counter values and update translations for Users who already has migrated and values are gone
+fix: remove default entity registry enabled attribute from multiple components
+fix(sensor): ensure string values are preserved for STR type sensors
+
+## [2.2.1](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/compare/v2.2.0...v2.2.1) (2026-11-14)
+
+
+### Bug Fixes
+fix(number): handle None min/max values to prevent TypeError
+- Add default min/max/step values in NumberEntity properties to handle cases where configuration is missing
+- Default values: min=0, max=100, step=1
+- Add missing min/max configuration to VAR_OUT_WATER_PRESSURE in NASA repository
+  - Set min=0, max=10 bar for water pressure sensor
+- Fixes TypeError when Home Assistant tries to calculate step from None values
+
+Closes issue where VAR_OUT_WATER_PRESSURE caused 'unsupported operand type(s) for -: NoneType and NoneType'
+
+# [2.2.0](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/compare/v2.1.2...v2.2.0) (2026-11-12)
+
+
+### Features
+
+* feat: Add service to log software versions and enhance structure decoding
+
+- Introduced a new service `log_software_versions` to log current outdoor MICOM, indoor MICOM, and EEPROM versions.
+- Updated the `MessageProcessor` to log software versions once all required values are received.
+- Implemented a `structure_decoder` to decode payloads based on defined schemas, improving data handling.
+- Enhanced the `nasa_repository.yml` with new decoding schemas for various messages.
+- Refactored `MessageProducer` to handle read requests more efficiently by grouping messages based on routing metadata.
+- Added comprehensive tests for the new structure decoder and its integration with existing functionality.
+
+* refactor: Update EHSSentinelSensor to use RestoreSensor and enhance state restoration logic fixes https://github.com/echoDaveD/ehs_sentinel_hacs_integration/issues/76
+
+* feat: Enhance COP calculation and add mode energy totals initialization fixes https://github.com/echoDaveD/ehs_sentinel_hacs_integration/issues/76
+
+* feature: Add unit tests for sensor restoration and NASA packet validation
+
+- Implement tests for temperature and energy restoration in `test_sensor.py` to ensure correct handling of display unit conversions and live value updates.
+- Introduce `test_structure_decoder.py` to validate numeric decoding with signed repository metadata.
+- Create `test_coordinator.py` for comprehensive testing of the coordinator's functionality, including confirmation handling and polling behavior.
+- Add `test_nasa_packet.py` to validate NASA packet parsing and error handling.
+- Establish `test_sensor_ha_restore.py` to verify sensor state restoration in a real Home Assistant environment.
+
+* fix: Enhance mode energy totals handling and improve logging for COP calculations  fixes https://github.com/echoDaveD/ehs_sentinel_hacs_integration/issues/76
+
+* feat: Add VAR_OUT_WATER_PRESSURE with sensor configuration and properties fixes https://github.com/echoDaveD/ehs_sentinel_hacs_integration/issues/77
+
+* feat: Add reverse arithmetic for NASA_SET_TEMP and make it writable fixes https://github.com/echoDaveD/ehs_sentinel_hacs_integration/issues/54
+
 ## [2.1.2](https://github.com/echoDaveD/ehs_sentinel_hacs_integration/compare/v2.1.1...v2.1.2) (2026-10-18)
 
 

@@ -1,6 +1,6 @@
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import RestoreSensor
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers import entity_registry as er
 from .const import DOMAIN, DEVICE_ID, PLATFORM_SENSOR
 from .entity_safety import SourceSafeEntity
 
@@ -17,7 +17,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         coordinator.data[PLATFORM_SENSOR][key]['_entity'] = entity  # speichere die entity im coordinator.data
     async_add_entities(entities)
 
-class EHSSentinelSensor(SourceSafeEntity, CoordinatorEntity, SensorEntity, RestoreEntity):
+class EHSSentinelSensor(SourceSafeEntity, CoordinatorEntity, RestoreSensor):
     def update_value(self, valuedict):
         value = valuedict.get('value')
         nasa_name = valuedict.get('nasa_name')
@@ -58,6 +58,10 @@ class EHSSentinelSensor(SourceSafeEntity, CoordinatorEntity, SensorEntity, Resto
             )
         self._attr_has_entity_name = True
         self.coordinator = coordinator
+        self._total_is_new = False
+        if self._nasa_name and self._nasa_name.startswith('NASA_EHSSENTINEL_TOTAL_'):
+            registry = er.async_get(coordinator.hass)
+            self._total_is_new = registry.async_get_entity_id('sensor', DOMAIN, self.unique_id) is None
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
@@ -67,31 +71,47 @@ class EHSSentinelSensor(SourceSafeEntity, CoordinatorEntity, SensorEntity, Resto
         if platform_data[self._key].get("seen_once", False):
             return
 
+        last_sensor_data = await self.async_get_last_sensor_data()
         last_state = await self.async_get_last_state()
-        if last_state and not self.coordinator.data.get(PLATFORM_SENSOR, {}).get(self._key, {}).get('seen_once'):
-            # Schreibe den wiederhergestellten Wert in den Coordinator, damit er sofort verfügbar ist
-            state_val = last_state.state
-            # sichere Konvertierung: "unknown", "unavailable" oder leere Werte -> None
-            if state_val is None or (isinstance(state_val, str) and state_val.lower() in ("unknown", "unavailable", "")):
-                conv = None
-            else:
-                # versuche Integer, dann Float, sonst fallback auf Original (z.B. Enum-String)
-                try:
-                    if isinstance(state_val, str) and state_val.isdigit():
-                        conv = int(state_val)
-                    else:
-                        conv = float(state_val)
-                except Exception:
-                    conv = state_val
+        platform_data[self._key]['_total_is_new'] = (
+            self._total_is_new and last_sensor_data is None and last_state is None
+        )
+        if last_sensor_data is not None:
+            restored_value = last_sensor_data.native_value
+        else:
+            # Versionen < 2.2.0 haben keine extra_data gespeichert: Fallback auf den letzten State.
+            restored_value = self._legacy_state_value(last_state)
+            if restored_value is None:
+                return
+        if platform_data[self._key].get("seen_once", False):
+            return
+        # A restored value is history, not evidence: the entity stays unavailable
+        # until this register is received on the current connection.
+        platform_data[self._key].update({
+            "value": restored_value,
+            "nasa_name": self._nasa_name,
+            "seen_once": False,
+            "nasa_last_seen": last_state.attributes.get("nasa_last_seen") if last_state is not None else None,
+        })
+        # sofort im UI zeigen
+        self.async_write_ha_state()
 
-            platform_data[self._key].update({
-                "value": conv,
-                "nasa_name": self._nasa_name,
-                "seen_once": False,
-                "nasa_last_seen": last_state.attributes.get('nasa_last_seen'),
-            })
-            # sofort im UI zeigen
-            self.async_write_ha_state()
+    def _legacy_state_value(self, last_state):
+        if last_state is None:
+            return None
+        # Bei abweichender Anzeigeeinheit ist der State nicht in nativer Einheit.
+        if last_state.attributes.get("unit_of_measurement") != self._unit:
+            return None
+        state_val = last_state.state
+        if state_val is None or state_val.lower() in ("unknown", "unavailable", ""):
+            return None
+        # STR-Werte (z.B. Hex-Payloads wie "3000...") duerfen nicht zu int werden: sprengt die JSON-Serialisierung.
+        if self.coordinator.nasa_repo.get(self._nasa_name, {}).get("type") == "STR":
+            return state_val
+        try:
+            return int(state_val) if state_val.isdigit() else float(state_val)
+        except ValueError:
+            return state_val
 
     @property
     def device_info(self):
