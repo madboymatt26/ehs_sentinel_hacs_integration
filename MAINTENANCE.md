@@ -3,7 +3,7 @@
 ## Source and release policy
 
 Current upstream baseline: `echoDaveD/ehs_sentinel_hacs_integration` tag
-`v2.1.2`, commit `95d14284c61561a167062c053c3f88c7161b051c`. The original
+`v2.2.6`, commit `762286c406238d6f93a0e4cfb9c06458981a9fbc`. The original
 fork baseline was v2.0.2 (`af4783c8aaae8b0be80cdc8a1cea0b73f973fe32`).
 The original abbreviated upstream LICENSE is retained verbatim.
 
@@ -26,6 +26,14 @@ GitHub release explicitly identifying it as a fork release and naming upstream
 baseline and tests. Never move a release tag or auto-deploy a moving branch.
 
 ## Taking upstream updates
+
+Version 2.2.7 merges upstream v2.2.6. Upstream's read routing, structure decoding,
+packet validation, counter persistence, COP and mode-split fixes are taken. The
+fork's receipt checks, confirmed writes, entity enable rule and release policy
+stay. Upstream's semantic-release workflow is deliberately not restored. A
+register with an explicit `read_request` destination is expected to answer from
+that device. Upstream's tests run alongside the fork's, adjusted where the fork
+requires a receipt or treats a restored value as unavailable.
 
 Version 2.1.3 normally merges upstream v2.1.2 (95d1428), including
 2.1.0 known-entity/polling improvements and 2.1.1/2.1.2 fault handling. It retains

@@ -9,7 +9,9 @@ import pytest
 import yaml
 from homeassistant.core import State
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry, async_fire_time_changed, mock_restore_cache_with_extra_data,
+)
 
 from custom_components.ehs_sentinel import async_send_signal_service, async_import_fsv_file_service
 from custom_components.ehs_sentinel.coordinator import EHSSentinelCoordinator
@@ -713,3 +715,37 @@ async def test_real_entity_platform_enables_first_receipt_and_preserves_id(hass,
     assert hass.states.get(record.entity_id).state == '45.0'
     assert hass.states.get(record.entity_id).attributes['source_fresh'] is True
     await component.async_reset()
+
+
+async def test_register_read_route_is_used_and_expects_that_device_to_answer(co, no_pacing):
+    name = 'ENUM_IN_CHILLLER_SETTING_SILENT_LEVEL'
+    outdoor = (co.outdoor_address['class'], co.outdoor_address['channel'], co.outdoor_address['address'])
+    assert co.expected_source(name) == outdoor
+    sent = []
+    co.producer._write_packet_to_serial = AsyncMock(side_effect=sent.append)
+    assert await co.producer.read_request([name])
+    assert [(p.packet_dest_address_class.value, p.packet_dest_channel, p.packet_dest_address)
+            for p in sent] == [outdoor]
+
+
+async def test_restored_total_survives_restart_without_becoming_evidence(hass, co):
+    """A total that was unavailable at shutdown comes back from HA's stored native value."""
+    import logging
+    from homeassistant.helpers.entity_component import EntityComponent
+
+    name = 'NASA_EHSSENTINEL_TOTAL_CONSUMED_POWER_HEAT_MODE'
+    co.source_evidence.receipts.clear()
+    key = co.processor._normalize_name(name)
+    co.data.setdefault('sensor', {})[key] = {'value': None, 'seen_once': False}
+    entity = EHSSentinelSensor(co, key, nasa_name=name)
+    entity.entity_id = 'sensor.restored_total'
+    entity._attr_entity_registry_enabled_default = True
+    mock_restore_cache_with_extra_data(hass, [(
+        State('sensor.restored_total', 'unavailable'),
+        {'native_value': 1234.5, 'native_unit_of_measurement': entity.native_unit_of_measurement},
+    )])
+    component = EntityComponent(logging.getLogger(__name__), 'sensor', hass)
+    await component.async_add_entities([entity])
+    assert entity.native_value == 1234.5
+    assert hass.states.get(entity.entity_id).state == 'unavailable'
+    await component.async_remove_entity(entity.entity_id)

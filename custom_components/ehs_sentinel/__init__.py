@@ -4,6 +4,7 @@ import yaml
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from .coordinator import EHSSentinelCoordinator
+from .message_processor import SETTABLE_COUNTERS
 import voluptuous as vol
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers import entity_registry as er
@@ -162,11 +163,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
 
     hass.services.async_register(
         DOMAIN,
+        "log_software_versions",
+        async_log_software_versions_service,
+        schema=vol.Schema({
+            vol.Optional("device_id"): cv.string,
+        }),
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    hass.services.async_register(
+        DOMAIN,
         "development_tools",
         async_development_tools_service,
         schema=vol.Schema({
             vol.Optional("device_id"): cv.string,
             vol.Required("tool_name"): cv.string
+        }),
+    )
+
+    hass.services.async_register(
+        DOMAIN,
+        "set_counter_value",
+        async_set_counter_value_service,
+        schema=vol.Schema({
+            vol.Optional("device_id"): cv.string,
+            vol.Required("counter"): vol.In(SETTABLE_COUNTERS),
+            vol.Required("value"): vol.All(vol.Coerce(float), vol.Range(min=0)),
         }),
     )
 
@@ -315,6 +337,11 @@ async def async_request_current_diagnostics(call: ServiceCall):
     _LOGGER.info(f"Service Action Call: Request current Diagnostics")
     await coordinator._log_task_stats()
 
+async def async_log_software_versions_service(call: ServiceCall) -> ServiceResponse:
+    coordinator = _resolve_coordinator_from_call(call)
+    _LOGGER.info("Service Action Call: Log software versions")
+    return coordinator.processor._log_software_versions_if_ready(force=True)
+
 async def async_development_tools_service(call: ServiceCall):
     tool_name = call.data.get("tool_name")
     coordinator = _resolve_coordinator_from_call(call)
@@ -322,6 +349,15 @@ async def async_development_tools_service(call: ServiceCall):
     _LOGGER.info(f"Service Action Call: Development Tool {tool_name}")
     
     await coordinator.processor.development_tool(tool_name)
+
+async def async_set_counter_value_service(call: ServiceCall):
+    counter = call.data.get("counter")
+    value = call.data.get("value")
+    coordinator = _resolve_coordinator_from_call(call)
+
+    _LOGGER.info(f"Service Action Call: Set Counter {counter} to {value}")
+
+    await coordinator.processor.set_counter_value(counter, value)
 
 async def async_export_fsv_file_service(call: ServiceCall):
     file_name = call.data.get("file_name")
