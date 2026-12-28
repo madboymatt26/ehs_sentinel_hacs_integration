@@ -50,9 +50,12 @@ class HomeAssistantSensorRestoreTests(unittest.IsolatedAsyncioTestCase):
         coordinator.data = {"sensor": {key: {"value": value, "seen_once": seen_once}}}
         coordinator.nasa_repo = {nasa_name: {"hass_opts": {"unit": "kW", "device_class": "power"}}}
         coordinator.uses_legacy_naming = lambda: False
+        coordinator.is_message_fresh = lambda name: True
+        coordinator.message_max_age = lambda name: 900
         coordinator.device_info = lambda: {"identifiers": {("ehs_sentinel", "restore_test")}, "name": "Restore Test"}
         entity = EHSSentinelSensor(coordinator, key, nasa_name)
         entity._attr_entity_registry_enabled_default = True
+        await entity_registry.async_load(hass)
         registry = entity_registry.async_get(hass)
         registry.async_get_or_create(
             "sensor", "sensor", entity.unique_id, suggested_object_id="restore_test_power", disabled_by=None,
@@ -89,7 +92,11 @@ class HomeAssistantSensorRestoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(registry.async_get(entity_id).options["sensor"]["unit_of_measurement"], "W")
         self.assertEqual(restored.native_value, 1.29)
         self.assertEqual(restored.native_unit_of_measurement, "kW")
-        self.assertTrue(restored.available)
+        # The fork restores the value but waits for a live receipt to publish it.
+        self.assertFalse(restored.available)
+        self.assertEqual(second.states.get(entity_id).state, "unavailable")
+        restored.coordinator.data["sensor"]["outdoorcontrolwattmeterallunit"]["seen_once"] = True
+        restored.async_write_ha_state()
         state = second.states.get(entity_id)
         self.assertIsNotNone(state)
         self.assertEqual(state.attributes["unit_of_measurement"], "W")
