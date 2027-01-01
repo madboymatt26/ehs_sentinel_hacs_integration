@@ -1,0 +1,136 @@
+name: upstream-watch
+# Weekly: when the original project publishes a release, merge it on a branch,
+# test it and open a pull request. It never merges into sunhaven/main, releases
+# or installs.
+on:
+  schedule:
+    - cron: '23 7 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: upstream-watch
+env:
+  UPSTREAM: echoDaveD/ehs_sentinel_hacs_integration
+  BASE: sunhaven/main
+jobs:
+  merge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      ready: ${{ steps.merge.outputs.ready }}
+      tag: ${{ steps.merge.outputs.tag }}
+      branch: ${{ steps.merge.outputs.branch }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.BASE }}
+          fetch-depth: 0
+      - id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$UPSTREAM/releases/latest" -q .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected release tag"; exit 1; }
+          git fetch --no-tags "https://github.com/$UPSTREAM" "refs/tags/$tag"
+          upstream=$(git rev-parse 'FETCH_HEAD^{commit}')
+          if git merge-base --is-ancestor "$upstream" HEAD; then
+            echo "Already up to date with $tag" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          branch="upstream-sync/$tag"
+          existing=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$branch" --state all --json number -q length)
+          if [ "$existing" != "0" ]; then
+            echo "A pull request for $tag already exists" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git switch -c "$branch"
+            status=0
+            files=$(bash .github/merge-upstream.sh "$upstream" "$tag") || status=$?
+            if [ "$status" = "2" ]; then
+              {
+                echo "## $tag needs merging by hand"
+                echo "These files conflict with the fork:"
+                echo '```'
+                echo "$files"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::Upstream $tag conflicts with the fork. Nothing was changed."
+              exit 1
+            fi
+            [ "$status" = "0" ] || exit "$status"
+            git push origin "$branch"
+          fi
+          {
+            echo "ready=true"
+            echo "tag=$tag"
+            echo "branch=$branch"
+          } >> "$GITHUB_OUTPUT"
+
+  # Upstream code runs only here, with a read-only token that is not saved to disk.
+  test:
+    needs: merge
+    if: needs.merge.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ha: '2026.6.1'
+            requirements: requirements_test.txt
+          - ha: '2026.9.4'
+            requirements: requirements_test_live_compat.txt
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.merge.outputs.branch }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.14.5'
+      - run: pip install -r '${{ matrix.requirements }}'
+      - run: pip check
+      - name: Verify exact resolved HA version
+        env:
+          EXPECTED_HA: ${{ matrix.ha }}
+        run: python -c "import importlib.metadata as m,os; assert m.version('homeassistant') == os.environ['EXPECTED_HA']"
+      - run: python -m pytest tests -q --timeout=30
+
+  propose:
+    needs: [merge, test]
+    if: always() && needs.merge.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.merge.outputs.tag }}
+          BRANCH: ${{ needs.merge.outputs.branch }}
+          RESULT: ${{ needs.test.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          draft=()
+          outcome="The tests passed on HA 2026.6.1 and 2026.9.4."
+          if [ "$RESULT" != "success" ]; then
+            draft=(--draft)
+            outcome="**The tests did not pass, so this is a draft.** Do not release it as it is."
+          fi
+          printf '%s\n' \
+            "Merges upstream $TAG. $outcome [Test run]($RUN)" \
+            "" \
+            "Release notes: https://github.com/$UPSTREAM/releases/tag/$TAG" \
+            "" \
+            "Before merging, look for renamed or removed entities and anything that changes freshness or write checks." \
+            "Nothing is released or installed by this. To release after merging, publish a GitHub release tagged with the version in manifest.json, prefixed v." > body.md
+          gh pr create -R "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" \
+            --title "Merge upstream $TAG" --body-file body.md "${draft[@]}"

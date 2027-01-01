@@ -94,3 +94,16 @@ Keep the previous pinned release/backup as the rollback target.
 An update badge/ignored release is not an access-control boundary. Source
 ownership, approved immutable releases and consumer checksum checks provide
 the repeatable process; a drift check should fail, not auto-repair live files.
+
+## Weekly upstream check
+
+`.github/workflows/upstream-watch.yml` runs on Mondays (and from the Actions
+tab). When upstream's latest release is not yet in `sunhaven/main`, it merges it
+on `upstream-sync/<tag>`, gives the fork a new version number, tests it and opens
+a pull request. It never merges into `sunhaven/main`, releases or installs.
+
+Only version numbers, `CHANGELOG.md` and `.github` are settled automatically.
+Any other conflict fails the run without changing anything; merge that release
+by hand. It needs "Allow GitHub Actions to create and approve pull requests"
+(Settings, Actions, General). GitHub can switch the schedule off after 60 days
+without repository activity; enable it again from the Actions tab.
